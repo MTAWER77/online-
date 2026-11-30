@@ -1,0 +1,1877 @@
+[gd_scene load_steps=77 format=3]
+
+[sub_resource type="GDScript" id="gd_mover"]
+script/source = "extends AnimatableBody3D
+@export var amp := 1.0
+@export var speed := 2.0
+@export var phase := 0.0
+@export var axis := Vector3.RIGHT
+var base := Vector3.ZERO
+var t := 0.0
+func _ready():
+    base = position
+func _physics_process(d):
+    t += d
+    position = base + (transform.basis * axis) * (sin(t * speed + phase) * amp)
+"
+
+[sub_resource type="GDScript" id="gd_spinner"]
+script/source = "extends AnimatableBody3D
+@export var speed := 2.0
+func _physics_process(d):
+    rotation.y += speed * d
+"
+
+[sub_resource type="GDScript" id="gd_rocker"]
+script/source = "extends AnimatableBody3D
+@export var amp_deg := 14.0
+@export var speed := 2.2
+@export var phase := 0.0
+var t := 0.0
+func _physics_process(d):
+    t += d
+    rotation.z = deg_to_rad(amp_deg) * sin(t * speed + phase)
+"
+
+[sub_resource type="GDScript" id="gd_laser"]
+script/source = "extends Area3D
+@export var blink := false
+@export var on_time := 1.5
+@export var off_time := 1.0
+@export var phase := 0.0
+var t := 0.0
+var active := true
+func _ready():
+    body_entered.connect(_hit)
+    t = phase
+func _physics_process(d):
+    t += d
+    if blink:
+        var cyc := on_time + off_time
+        var tc := fmod(t, cyc)
+        var on := tc < on_time
+        if on != active:
+            active = on
+            set_deferred('monitoring', on)
+        if on:
+            visible = true
+        else:
+            visible = (tc > cyc - 0.6) and int(t * 18.0) % 2 == 0
+    var m = get_node_or_null('Mesh')
+    if m and active:
+        var k := 1.0 + 0.25 * sin(t * 25.0)
+        m.scale = Vector3(1.0, k, k)
+func _hit(b):
+    if b.is_in_group('player') and b.has_method('respawn'):
+        b.respawn()
+"
+
+[sub_resource type="GDScript" id="gd_crumble"]
+script/source = "extends AnimatableBody3D
+var base := Vector3.ZERO
+var busy := false
+func _ready():
+    base = position
+    $Trigger.body_entered.connect(_in)
+func _in(b):
+    if busy or not b.is_in_group('player'):
+        return
+    busy = true
+    var t := 0.0
+    while t < 0.6:
+        position = base + Vector3(randf_range(-0.06, 0.06), 0.0, randf_range(-0.06, 0.06))
+        await get_tree().physics_frame
+        t += get_physics_process_delta_time()
+    var tw := create_tween()
+    tw.tween_property(self, 'position', base + Vector3(0, -14, 0), 0.9).set_ease(Tween.EASE_IN)
+    await tw.finished
+    await get_tree().create_timer(2.5).timeout
+    var tw2 := create_tween()
+    tw2.tween_property(self, 'position', base, 0.6)
+    await tw2.finished
+    busy = false
+"
+
+[sub_resource type="GDScript" id="gd_bob"]
+script/source = "extends Label3D
+var y0 := 0.0
+var t := 0.0
+func _ready():
+    y0 = position.y
+func _process(d):
+    t += d
+    position.y = y0 + sin(t * 2.0) * 0.25
+"
+
+[sub_resource type="GDScript" id="gd_kill"]
+script/source = "extends Area3D
+func _ready():
+    body_entered.connect(_hit)
+func _hit(b):
+    if b.is_in_group('player') and b.has_method('respawn'):
+        b.respawn()
+"
+
+[sub_resource type="GDScript" id="gd_checkpoint"]
+script/source = "extends Area3D
+func _ready():
+    body_entered.connect(_in)
+func _in(b):
+    if b.is_in_group('player'):
+        b.set_meta('cp', global_position + Vector3(0, -1.0, 0))
+"
+
+[sub_resource type="GDScript" id="gd_finish"]
+script/source = "extends Area3D
+func _ready():
+    body_entered.connect(_in)
+func _in(b):
+    if b.is_in_group('player'):
+        print('FINISH!')
+"
+
+[sub_resource type="GDScript" id="gd_lane"]
+script/source = "extends Node3D
+@export var dir := 1.0
+@export var speed_min := 7.0
+@export var speed_max := 12.0
+@export var gap_min := 1.2
+@export var gap_max := 3.5
+@export var span := 28.0
+var timer := 0.0
+var cars := []
+var speeds := []
+var mat := StandardMaterial3D.new()
+func _ready():
+    randomize()
+    timer = randf_range(0.0, gap_max)
+func _process(d):
+    timer -= d
+    if timer <= 0.0:
+        timer = randf_range(gap_min, gap_max)
+        _spawn()
+func _spawn():
+    var car := Area3D.new()
+    var mi := MeshInstance3D.new()
+    var bm := BoxMesh.new()
+    bm.size = Vector3(4.0, 1.6, 2.0)
+    mi.mesh = bm
+    mi.material_override = mat
+    var cs := CollisionShape3D.new()
+    var bs := BoxShape3D.new()
+    bs.size = bm.size
+    cs.shape = bs
+    car.add_child(mi)
+    car.add_child(cs)
+    add_child(car)
+    car.position = Vector3(-dir * span, 0.0, 0.0)
+    car.body_entered.connect(_hit)
+    cars.append(car)
+    speeds.append(randf_range(speed_min, speed_max))
+func _hit(b):
+    if b.is_in_group('player') and b.has_method('respawn'):
+        b.respawn()
+func _physics_process(d):
+    for i in range(cars.size() - 1, -1, -1):
+        var c = cars[i]
+        c.position.x += dir * speeds[i] * d
+        c.get_child(0).position.y = sin(Time.get_ticks_msec() * 0.02 + i) * 0.05
+        if absf(c.position.x) > span + 1.0:
+            c.queue_free()
+            cars.remove_at(i)
+            speeds.remove_at(i)
+"
+
+[sub_resource type="GDScript" id="gd_thrower"]
+script/source = "extends Node3D
+@export var dir := 1.0
+@export var interval := 2.4
+@export var delay := 0.0
+@export var power := 9.0
+var t := 0.0
+var mat := StandardMaterial3D.new()
+func _ready():
+    randomize()
+    t = delay
+func _process(d):
+    t -= d
+    if t < 0.5:
+        scale = Vector3.ONE * (1.0 + 0.2 * sin(t * 40.0))
+    else:
+        scale = Vector3.ONE
+    if t <= 0.0:
+        t = interval
+        _throw()
+func _throw():
+    var rb := RigidBody3D.new()
+    var bm := BoxMesh.new()
+    bm.size = Vector3(1.3, 1.3, 1.3)
+    var mi := MeshInstance3D.new()
+    mi.mesh = bm
+    mi.material_override = mat
+    var cs := CollisionShape3D.new()
+    var bs := BoxShape3D.new()
+    bs.size = bm.size
+    cs.shape = bs
+    var hit := Area3D.new()
+    var cs2 := CollisionShape3D.new()
+    var bs2 := BoxShape3D.new()
+    bs2.size = bm.size * 1.2
+    cs2.shape = bs2
+    hit.add_child(cs2)
+    hit.body_entered.connect(_hit)
+    rb.add_child(mi)
+    rb.add_child(cs)
+    rb.add_child(hit)
+    get_parent().add_child(rb)
+    rb.global_position = global_position
+    rb.linear_velocity = Vector3(dir * power * randf_range(0.8, 1.3), 0.0, randf_range(-1.0, 1.0))
+    rb.angular_velocity = Vector3(randf_range(-4, 4), randf_range(-4, 4), randf_range(-4, 4))
+    get_tree().create_timer(6.0).timeout.connect(rb.queue_free)
+    var p := position
+    position = p + Vector3(-dir * 0.6, 0.0, 0.0)
+    create_tween().tween_property(self, 'position', p, 0.25)
+func _hit(b):
+    if b.is_in_group('player') and b.has_method('respawn'):
+        b.respawn()
+"
+
+[sub_resource type="GDScript" id="gd_player"]
+script/source = "extends CharacterBody3D
+@export var speed := 7.0
+@export var jump := 7.5
+@export var gravity := 22.0
+var spawn := Vector3.ZERO
+func _ready():
+    spawn = global_position
+func _physics_process(d):
+    var v := Input.get_vector('ui_left', 'ui_right', 'ui_up', 'ui_down')
+    velocity.x = v.x * speed
+    velocity.z = v.y * speed
+    if is_on_floor():
+        velocity.y = jump if Input.is_action_just_pressed('ui_accept') else 0.0
+    else:
+        velocity.y -= gravity * d
+    move_and_slide()
+func respawn():
+    global_position = get_meta('cp', spawn)
+    velocity = Vector3.ZERO
+"
+
+[sub_resource type="StandardMaterial3D" id="mat_white"]
+albedo_color = Color(1, 1, 1, 1)
+roughness = 0.9
+
+[sub_resource type="StandardMaterial3D" id="mat_laser"]
+albedo_color = Color(1, 1, 1, 1)
+emission_enabled = true
+emission = Color(1, 1, 1, 1)
+emission_energy_multiplier = 2.0
+
+[sub_resource type="Environment" id="env"]
+background_mode = 1
+background_color = Color(0.16, 0.18, 0.22, 1)
+ambient_light_source = 2
+ambient_light_color = Color(1, 1, 1, 1)
+ambient_light_energy = 0.55
+
+[sub_resource type="CapsuleShape3D" id="cap"]
+radius = 0.45
+height = 1.8
+
+[sub_resource type="BoxMesh" id="bmsz_6p00_1p00_6p00"]
+size = Vector3(6.000, 1.000, 6.000)
+
+[sub_resource type="BoxShape3D" id="bssz_6p00_1p00_6p00"]
+size = Vector3(6.000, 1.000, 6.000)
+
+[sub_resource type="BoxMesh" id="bmsz_6p00_4p00_6p00"]
+size = Vector3(6.000, 4.000, 6.000)
+
+[sub_resource type="BoxShape3D" id="bssz_6p00_4p00_6p00"]
+size = Vector3(6.000, 4.000, 6.000)
+
+[sub_resource type="BoxMesh" id="bmsz_140p00_1p00_70p00"]
+size = Vector3(140.000, 1.000, 70.000)
+
+[sub_resource type="BoxShape3D" id="bssz_140p00_1p00_70p00"]
+size = Vector3(140.000, 1.000, 70.000)
+
+[sub_resource type="BoxMesh" id="bmsz_4p00_1p00_4p00"]
+size = Vector3(4.000, 1.000, 4.000)
+
+[sub_resource type="BoxShape3D" id="bssz_4p00_1p00_4p00"]
+size = Vector3(4.000, 1.000, 4.000)
+
+[sub_resource type="BoxMesh" id="bmsz_3p60_1p00_3p60"]
+size = Vector3(3.600, 1.000, 3.600)
+
+[sub_resource type="BoxShape3D" id="bssz_3p60_1p00_3p60"]
+size = Vector3(3.600, 1.000, 3.600)
+
+[sub_resource type="BoxMesh" id="bmsz_140p00_1p00_92p00"]
+size = Vector3(140.000, 1.000, 92.000)
+
+[sub_resource type="BoxShape3D" id="bssz_140p00_1p00_92p00"]
+size = Vector3(140.000, 1.000, 92.000)
+
+[sub_resource type="BoxMesh" id="bmsz_3p00_0p60_3p00"]
+size = Vector3(3.000, 0.600, 3.000)
+
+[sub_resource type="BoxShape3D" id="bssz_3p00_0p60_3p00"]
+size = Vector3(3.000, 0.600, 3.000)
+
+[sub_resource type="BoxMesh" id="bmsz_2p70_1p00_2p70"]
+size = Vector3(2.700, 1.000, 2.700)
+
+[sub_resource type="BoxShape3D" id="bssz_2p70_1p00_2p70"]
+size = Vector3(2.700, 1.000, 2.700)
+
+[sub_resource type="BoxMesh" id="bmsz_140p00_1p00_88p00"]
+size = Vector3(140.000, 1.000, 88.000)
+
+[sub_resource type="BoxShape3D" id="bssz_140p00_1p00_88p00"]
+size = Vector3(140.000, 1.000, 88.000)
+
+[sub_resource type="BoxMesh" id="bmsz_50p00_1p00_18p00"]
+size = Vector3(50.000, 1.000, 18.000)
+
+[sub_resource type="BoxShape3D" id="bssz_50p00_1p00_18p00"]
+size = Vector3(50.000, 1.000, 18.000)
+
+[sub_resource type="BoxMesh" id="bmsz_50p00_1p00_6p00"]
+size = Vector3(50.000, 1.000, 6.000)
+
+[sub_resource type="BoxShape3D" id="bssz_50p00_1p00_6p00"]
+size = Vector3(50.000, 1.000, 6.000)
+
+[sub_resource type="BoxMesh" id="bmsz_140p00_1p00_64p00"]
+size = Vector3(140.000, 1.000, 64.000)
+
+[sub_resource type="BoxShape3D" id="bssz_140p00_1p00_64p00"]
+size = Vector3(140.000, 1.000, 64.000)
+
+[sub_resource type="BoxMesh" id="bmsz_2p40_0p40_3p40"]
+size = Vector3(2.400, 0.400, 3.400)
+
+[sub_resource type="BoxShape3D" id="bssz_2p40_0p40_3p40"]
+size = Vector3(2.400, 0.400, 3.400)
+
+[sub_resource type="BoxMesh" id="bmsz_2p40_0p12_0p12"]
+size = Vector3(2.400, 0.120, 0.120)
+
+[sub_resource type="BoxShape3D" id="bssz_2p40_0p12_0p12"]
+size = Vector3(2.400, 0.120, 0.120)
+
+[sub_resource type="BoxMesh" id="bmsz_1p00_1p60_1p00"]
+size = Vector3(1.000, 1.600, 1.000)
+
+[sub_resource type="BoxShape3D" id="bssz_1p00_1p60_1p00"]
+size = Vector3(1.000, 1.600, 1.000)
+
+[sub_resource type="BoxMesh" id="bmsz_2p20_0p40_0p40"]
+size = Vector3(2.200, 0.400, 0.400)
+
+[sub_resource type="BoxShape3D" id="bssz_2p20_0p40_0p40"]
+size = Vector3(2.200, 0.400, 0.400)
+
+[sub_resource type="BoxMesh" id="bmsz_140p00_1p00_85p00"]
+size = Vector3(140.000, 1.000, 85.000)
+
+[sub_resource type="BoxShape3D" id="bssz_140p00_1p00_85p00"]
+size = Vector3(140.000, 1.000, 85.000)
+
+[sub_resource type="BoxMesh" id="bmsz_6p00_1p00_39p00"]
+size = Vector3(6.000, 1.000, 39.000)
+
+[sub_resource type="BoxShape3D" id="bssz_6p00_1p00_39p00"]
+size = Vector3(6.000, 1.000, 39.000)
+
+[sub_resource type="BoxMesh" id="bmsz_2p00_3p00_2p00"]
+size = Vector3(2.000, 3.000, 2.000)
+
+[sub_resource type="BoxShape3D" id="bssz_2p00_3p00_2p00"]
+size = Vector3(2.000, 3.000, 2.000)
+
+[sub_resource type="BoxMesh" id="bmsz_1p20_1p20_1p20"]
+size = Vector3(1.200, 1.200, 1.200)
+
+[sub_resource type="BoxShape3D" id="bssz_1p20_1p20_1p20"]
+size = Vector3(1.200, 1.200, 1.200)
+
+[sub_resource type="BoxMesh" id="bmsz_140p00_1p00_115p00"]
+size = Vector3(140.000, 1.000, 115.000)
+
+[sub_resource type="BoxShape3D" id="bssz_140p00_1p00_115p00"]
+size = Vector3(140.000, 1.000, 115.000)
+
+[sub_resource type="BoxMesh" id="bmsz_1p40_0p50_12p40"]
+size = Vector3(1.400, 0.500, 12.400)
+
+[sub_resource type="BoxShape3D" id="bssz_1p40_0p50_12p40"]
+size = Vector3(1.400, 0.500, 12.400)
+
+[sub_resource type="BoxMesh" id="bmsz_7p40_0p50_1p40"]
+size = Vector3(7.400, 0.500, 1.400)
+
+[sub_resource type="BoxShape3D" id="bssz_7p40_0p50_1p40"]
+size = Vector3(7.400, 0.500, 1.400)
+
+[sub_resource type="BoxMesh" id="bmsz_1p40_0p50_11p40"]
+size = Vector3(1.400, 0.500, 11.400)
+
+[sub_resource type="BoxShape3D" id="bssz_1p40_0p50_11p40"]
+size = Vector3(1.400, 0.500, 11.400)
+
+[sub_resource type="BoxMesh" id="bmsz_11p40_0p50_1p40"]
+size = Vector3(11.400, 0.500, 1.400)
+
+[sub_resource type="BoxShape3D" id="bssz_11p40_0p50_1p40"]
+size = Vector3(11.400, 0.500, 1.400)
+
+[sub_resource type="BoxMesh" id="bmsz_5p40_0p50_1p40"]
+size = Vector3(5.400, 0.500, 1.400)
+
+[sub_resource type="BoxShape3D" id="bssz_5p40_0p50_1p40"]
+size = Vector3(5.400, 0.500, 1.400)
+
+[sub_resource type="BoxMesh" id="bmsz_1p40_0p50_7p40"]
+size = Vector3(1.400, 0.500, 7.400)
+
+[sub_resource type="BoxShape3D" id="bssz_1p40_0p50_7p40"]
+size = Vector3(1.400, 0.500, 7.400)
+
+[sub_resource type="BoxMesh" id="bmsz_1p40_0p18_0p18"]
+size = Vector3(1.400, 0.180, 0.180)
+
+[sub_resource type="BoxShape3D" id="bssz_1p40_0p18_0p18"]
+size = Vector3(1.400, 0.180, 0.180)
+
+[sub_resource type="BoxMesh" id="bmsz_3p60_0p50_4p00"]
+size = Vector3(3.600, 0.500, 4.000)
+
+[sub_resource type="BoxShape3D" id="bssz_3p60_0p50_4p00"]
+size = Vector3(3.600, 0.500, 4.000)
+
+[sub_resource type="BoxMesh" id="bmsz_0p90_1p80_0p90"]
+size = Vector3(0.900, 1.800, 0.900)
+
+[sub_resource type="BoxShape3D" id="bssz_0p90_1p80_0p90"]
+size = Vector3(0.900, 1.800, 0.900)
+
+[node name="Level" type="Node3D"]
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+rotation = Vector3(-0.9, 0.5, 0)
+shadow_enabled = true
+
+[node name="Env" type="WorldEnvironment" parent="."]
+environment = SubResource("env")
+
+[node name="S1_Platforms" type="Node3D" parent="."]
+position = Vector3(0.000, 0.000, 0.000)
+
+[node name="Label" type="Label3D" parent="S1_Platforms"]
+script = SubResource("gd_bob")
+position = Vector3(0.000, 4.000, 0.000)
+billboard = 1
+text = "1 - PLATFORMS"
+font_size = 64
+pixel_size = 0.02
+
+[node name="StartPad" type="StaticBody3D" parent="S1_Platforms"]
+position = Vector3(0.000, -0.500, 0.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S1_Platforms/StartPad"]
+mesh = SubResource("bmsz_6p00_1p00_6p00")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S1_Platforms/StartPad"]
+shape = SubResource("bssz_6p00_1p00_6p00")
+
+[node name="Checkpoint" type="Area3D" parent="S1_Platforms"]
+script = SubResource("gd_checkpoint")
+position = Vector3(0.000, 2.000, 0.000)
+
+[node name="Col" type="CollisionShape3D" parent="S1_Platforms/Checkpoint"]
+shape = SubResource("bssz_6p00_4p00_6p00")
+
+[node name="FallKill" type="Area3D" parent="S1_Platforms"]
+script = SubResource("gd_kill")
+position = Vector3(0.000, -10.000, -15.000)
+
+[node name="Col" type="CollisionShape3D" parent="S1_Platforms/FallKill"]
+shape = SubResource("bssz_140p00_1p00_70p00")
+
+[node name="Plat1" type="StaticBody3D" parent="S1_Platforms"]
+position = Vector3(0.000, -0.500, -8.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S1_Platforms/Plat1"]
+mesh = SubResource("bmsz_4p00_1p00_4p00")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S1_Platforms/Plat1"]
+shape = SubResource("bssz_4p00_1p00_4p00")
+
+[node name="Plat2" type="AnimatableBody3D" parent="S1_Platforms"]
+script = SubResource("gd_crumble")
+position = Vector3(0.000, -0.500, -15.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S1_Platforms/Plat2"]
+mesh = SubResource("bmsz_4p00_1p00_4p00")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S1_Platforms/Plat2"]
+shape = SubResource("bssz_4p00_1p00_4p00")
+
+[node name="Trigger" type="Area3D" parent="S1_Platforms/Plat2"]
+position = Vector3(0.000, 1.000, 0.000)
+
+[node name="Col" type="CollisionShape3D" parent="S1_Platforms/Plat2/Trigger"]
+shape = SubResource("bssz_3p60_1p00_3p60")
+
+[node name="Plat3" type="AnimatableBody3D" parent="S1_Platforms"]
+script = SubResource("gd_crumble")
+position = Vector3(0.000, -0.500, -22.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S1_Platforms/Plat3"]
+mesh = SubResource("bmsz_4p00_1p00_4p00")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S1_Platforms/Plat3"]
+shape = SubResource("bssz_4p00_1p00_4p00")
+
+[node name="Trigger" type="Area3D" parent="S1_Platforms/Plat3"]
+position = Vector3(0.000, 1.000, 0.000)
+
+[node name="Col" type="CollisionShape3D" parent="S1_Platforms/Plat3/Trigger"]
+shape = SubResource("bssz_3p60_1p00_3p60")
+
+[node name="S2_Ascend" type="Node3D" parent="."]
+position = Vector3(0.000, 0.000, -30.000)
+
+[node name="Label" type="Label3D" parent="S2_Ascend"]
+script = SubResource("gd_bob")
+position = Vector3(0.000, 4.000, 0.000)
+billboard = 1
+text = "2 - ASCEND"
+font_size = 64
+pixel_size = 0.02
+
+[node name="StartPad" type="StaticBody3D" parent="S2_Ascend"]
+position = Vector3(0.000, -0.500, 0.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S2_Ascend/StartPad"]
+mesh = SubResource("bmsz_6p00_1p00_6p00")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S2_Ascend/StartPad"]
+shape = SubResource("bssz_6p00_1p00_6p00")
+
+[node name="Checkpoint" type="Area3D" parent="S2_Ascend"]
+script = SubResource("gd_checkpoint")
+position = Vector3(0.000, 2.000, 0.000)
+
+[node name="Col" type="CollisionShape3D" parent="S2_Ascend/Checkpoint"]
+shape = SubResource("bssz_6p00_4p00_6p00")
+
+[node name="FallKill" type="Area3D" parent="S2_Ascend"]
+script = SubResource("gd_kill")
+position = Vector3(0.000, -10.000, -26.000)
+
+[node name="Col" type="CollisionShape3D" parent="S2_Ascend/FallKill"]
+shape = SubResource("bssz_140p00_1p00_92p00")
+
+[node name="Step1" type="StaticBody3D" parent="S2_Ascend"]
+position = Vector3(-1.500, 0.500, -7.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S2_Ascend/Step1"]
+mesh = SubResource("bmsz_3p00_0p60_3p00")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S2_Ascend/Step1"]
+shape = SubResource("bssz_3p00_0p60_3p00")
+
+[node name="Step2" type="AnimatableBody3D" parent="S2_Ascend"]
+script = SubResource("gd_mover")
+position = Vector3(1.500, 1.300, -12.500)
+amp = 0.35
+speed = 1.6
+phase = 0.0
+axis = Vector3(0, 1, 0)
+
+[node name="Mesh" type="MeshInstance3D" parent="S2_Ascend/Step2"]
+mesh = SubResource("bmsz_3p00_0p60_3p00")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S2_Ascend/Step2"]
+shape = SubResource("bssz_3p00_0p60_3p00")
+
+[node name="Step3" type="StaticBody3D" parent="S2_Ascend"]
+position = Vector3(-1.500, 2.100, -18.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S2_Ascend/Step3"]
+mesh = SubResource("bmsz_3p00_0p60_3p00")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S2_Ascend/Step3"]
+shape = SubResource("bssz_3p00_0p60_3p00")
+
+[node name="Step4" type="AnimatableBody3D" parent="S2_Ascend"]
+script = SubResource("gd_crumble")
+position = Vector3(1.500, 2.900, -23.500)
+
+[node name="Mesh" type="MeshInstance3D" parent="S2_Ascend/Step4"]
+mesh = SubResource("bmsz_3p00_0p60_3p00")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S2_Ascend/Step4"]
+shape = SubResource("bssz_3p00_0p60_3p00")
+
+[node name="Trigger" type="Area3D" parent="S2_Ascend/Step4"]
+position = Vector3(0.000, 0.800, 0.000)
+
+[node name="Col" type="CollisionShape3D" parent="S2_Ascend/Step4/Trigger"]
+shape = SubResource("bssz_2p70_1p00_2p70")
+
+[node name="Step5" type="StaticBody3D" parent="S2_Ascend"]
+position = Vector3(-1.500, 3.700, -29.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S2_Ascend/Step5"]
+mesh = SubResource("bmsz_3p00_0p60_3p00")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S2_Ascend/Step5"]
+shape = SubResource("bssz_3p00_0p60_3p00")
+
+[node name="Step6" type="AnimatableBody3D" parent="S2_Ascend"]
+script = SubResource("gd_mover")
+position = Vector3(1.500, 4.500, -34.500)
+amp = 0.35
+speed = 1.6
+phase = 0.0
+axis = Vector3(0, 1, 0)
+
+[node name="Mesh" type="MeshInstance3D" parent="S2_Ascend/Step6"]
+mesh = SubResource("bmsz_3p00_0p60_3p00")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S2_Ascend/Step6"]
+shape = SubResource("bssz_3p00_0p60_3p00")
+
+[node name="Step7" type="AnimatableBody3D" parent="S2_Ascend"]
+script = SubResource("gd_crumble")
+position = Vector3(-1.500, 5.300, -40.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S2_Ascend/Step7"]
+mesh = SubResource("bmsz_3p00_0p60_3p00")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S2_Ascend/Step7"]
+shape = SubResource("bssz_3p00_0p60_3p00")
+
+[node name="Trigger" type="Area3D" parent="S2_Ascend/Step7"]
+position = Vector3(0.000, 0.800, 0.000)
+
+[node name="Col" type="CollisionShape3D" parent="S2_Ascend/Step7/Trigger"]
+shape = SubResource("bssz_2p70_1p00_2p70")
+
+[node name="Step8" type="StaticBody3D" parent="S2_Ascend"]
+position = Vector3(1.500, 6.100, -45.500)
+
+[node name="Mesh" type="MeshInstance3D" parent="S2_Ascend/Step8"]
+mesh = SubResource("bmsz_3p00_0p60_3p00")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S2_Ascend/Step8"]
+shape = SubResource("bssz_3p00_0p60_3p00")
+
+[node name="S3_Cars" type="Node3D" parent="."]
+position = Vector3(0.000, 6.400, -82.000)
+
+[node name="Label" type="Label3D" parent="S3_Cars"]
+script = SubResource("gd_bob")
+position = Vector3(0.000, 4.000, 0.000)
+billboard = 1
+text = "3 - CARS (2 roads x 6 lanes)"
+font_size = 64
+pixel_size = 0.02
+
+[node name="StartPad" type="StaticBody3D" parent="S3_Cars"]
+position = Vector3(0.000, -0.500, 0.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S3_Cars/StartPad"]
+mesh = SubResource("bmsz_6p00_1p00_6p00")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S3_Cars/StartPad"]
+shape = SubResource("bssz_6p00_1p00_6p00")
+
+[node name="Checkpoint" type="Area3D" parent="S3_Cars"]
+script = SubResource("gd_checkpoint")
+position = Vector3(0.000, 2.000, 0.000)
+
+[node name="Col" type="CollisionShape3D" parent="S3_Cars/Checkpoint"]
+shape = SubResource("bssz_6p00_4p00_6p00")
+
+[node name="FallKill" type="Area3D" parent="S3_Cars"]
+script = SubResource("gd_kill")
+position = Vector3(0.000, -10.000, -24.000)
+
+[node name="Col" type="CollisionShape3D" parent="S3_Cars/FallKill"]
+shape = SubResource("bssz_140p00_1p00_88p00")
+
+[node name="RoadA" type="StaticBody3D" parent="S3_Cars"]
+position = Vector3(0.000, -0.500, -12.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S3_Cars/RoadA"]
+mesh = SubResource("bmsz_50p00_1p00_18p00")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S3_Cars/RoadA"]
+shape = SubResource("bssz_50p00_1p00_18p00")
+
+[node name="Island" type="StaticBody3D" parent="S3_Cars"]
+position = Vector3(0.000, -0.500, -24.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S3_Cars/Island"]
+mesh = SubResource("bmsz_50p00_1p00_6p00")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S3_Cars/Island"]
+shape = SubResource("bssz_50p00_1p00_6p00")
+
+[node name="RoadB" type="StaticBody3D" parent="S3_Cars"]
+position = Vector3(0.000, -0.500, -36.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S3_Cars/RoadB"]
+mesh = SubResource("bmsz_50p00_1p00_18p00")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S3_Cars/RoadB"]
+shape = SubResource("bssz_50p00_1p00_18p00")
+
+[node name="LaneA1" type="Node3D" parent="S3_Cars"]
+script = SubResource("gd_lane")
+position = Vector3(0.000, 0.800, -4.500)
+dir = 1.000
+speed_min = 7.500
+speed_max = 10.500
+gap_min = 1.300
+gap_max = 3.800
+span = 28.0
+
+[node name="LaneA2" type="Node3D" parent="S3_Cars"]
+script = SubResource("gd_lane")
+position = Vector3(0.000, 0.800, -7.500)
+dir = -1.000
+speed_min = 9.000
+speed_max = 12.000
+gap_min = 1.300
+gap_max = 3.000
+span = 28.0
+
+[node name="LaneA3" type="Node3D" parent="S3_Cars"]
+script = SubResource("gd_lane")
+position = Vector3(0.000, 0.800, -10.500)
+dir = 1.000
+speed_min = 9.000
+speed_max = 12.000
+gap_min = 1.300
+gap_max = 3.800
+span = 28.0
+
+[node name="LaneA4" type="Node3D" parent="S3_Cars"]
+script = SubResource("gd_lane")
+position = Vector3(0.000, 0.800, -13.500)
+dir = -1.000
+speed_min = 9.000
+speed_max = 12.000
+gap_min = 1.300
+gap_max = 4.500
+span = 28.0
+
+[node name="LaneA5" type="Node3D" parent="S3_Cars"]
+script = SubResource("gd_lane")
+position = Vector3(0.000, 0.800, -16.500)
+dir = 1.000
+speed_min = 6.000
+speed_max = 9.000
+gap_min = 1.300
+gap_max = 3.000
+span = 28.0
+
+[node name="LaneA6" type="Node3D" parent="S3_Cars"]
+script = SubResource("gd_lane")
+position = Vector3(0.000, 0.800, -19.500)
+dir = -1.000
+speed_min = 7.500
+speed_max = 11.500
+gap_min = 1.300
+gap_max = 3.000
+span = 28.0
+
+[node name="LaneB1" type="Node3D" parent="S3_Cars"]
+script = SubResource("gd_lane")
+position = Vector3(0.000, 0.800, -28.500)
+dir = -1.000
+speed_min = 6.000
+speed_max = 9.000
+gap_min = 1.300
+gap_max = 4.500
+span = 28.0
+
+[node name="LaneB2" type="Node3D" parent="S3_Cars"]
+script = SubResource("gd_lane")
+position = Vector3(0.000, 0.800, -31.500)
+dir = 1.000
+speed_min = 7.500
+speed_max = 10.500
+gap_min = 1.300
+gap_max = 4.500
+span = 28.0
+
+[node name="LaneB3" type="Node3D" parent="S3_Cars"]
+script = SubResource("gd_lane")
+position = Vector3(0.000, 0.800, -34.500)
+dir = -1.000
+speed_min = 6.000
+speed_max = 9.000
+gap_min = 1.300
+gap_max = 4.500
+span = 28.0
+
+[node name="LaneB4" type="Node3D" parent="S3_Cars"]
+script = SubResource("gd_lane")
+position = Vector3(0.000, 0.800, -37.500)
+dir = 1.000
+speed_min = 9.000
+speed_max = 14.000
+gap_min = 1.300
+gap_max = 3.000
+span = 28.0
+
+[node name="LaneB5" type="Node3D" parent="S3_Cars"]
+script = SubResource("gd_lane")
+position = Vector3(0.000, 0.800, -40.500)
+dir = -1.000
+speed_min = 9.000
+speed_max = 14.000
+gap_min = 1.300
+gap_max = 3.800
+span = 28.0
+
+[node name="LaneB6" type="Node3D" parent="S3_Cars"]
+script = SubResource("gd_lane")
+position = Vector3(0.000, 0.800, -43.500)
+dir = 1.000
+speed_min = 6.000
+speed_max = 9.000
+gap_min = 1.300
+gap_max = 3.000
+span = 28.0
+
+[node name="S4_Spiral" type="Node3D" parent="."]
+position = Vector3(0.000, 6.400, -130.000)
+
+[node name="Label" type="Label3D" parent="S4_Spiral"]
+script = SubResource("gd_bob")
+position = Vector3(0.000, 4.000, 0.000)
+billboard = 1
+text = "4 - SPIRAL"
+font_size = 64
+pixel_size = 0.02
+
+[node name="StartPad" type="StaticBody3D" parent="S4_Spiral"]
+position = Vector3(0.000, -0.500, 0.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S4_Spiral/StartPad"]
+mesh = SubResource("bmsz_6p00_1p00_6p00")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S4_Spiral/StartPad"]
+shape = SubResource("bssz_6p00_1p00_6p00")
+
+[node name="Checkpoint" type="Area3D" parent="S4_Spiral"]
+script = SubResource("gd_checkpoint")
+position = Vector3(0.000, 2.000, 0.000)
+
+[node name="Col" type="CollisionShape3D" parent="S4_Spiral/Checkpoint"]
+shape = SubResource("bssz_6p00_4p00_6p00")
+
+[node name="FallKill" type="Area3D" parent="S4_Spiral"]
+script = SubResource("gd_kill")
+position = Vector3(0.000, -10.000, -12.000)
+
+[node name="Col" type="CollisionShape3D" parent="S4_Spiral/FallKill"]
+shape = SubResource("bssz_140p00_1p00_64p00")
+
+[node name="Seg00" type="StaticBody3D" parent="S4_Spiral"]
+position = Vector3(-1.408, -0.050, -2.111)
+rotation = Vector3(-0.106, -1.728, 0.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S4_Spiral/Seg00"]
+mesh = SubResource("bmsz_2p40_0p40_3p40")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S4_Spiral/Seg00"]
+shape = SubResource("bssz_2p40_0p40_3p40")
+
+[node name="Seg01" type="StaticBody3D" parent="S4_Spiral"]
+position = Vector3(-4.086, 0.250, -2.981)
+rotation = Vector3(-0.106, -2.042, 0.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S4_Spiral/Seg01"]
+mesh = SubResource("bmsz_2p40_0p40_3p40")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S4_Spiral/Seg01"]
+shape = SubResource("bssz_2p40_0p40_3p40")
+
+[node name="Seg02" type="StaticBody3D" parent="S4_Spiral"]
+position = Vector3(-6.364, 0.550, -4.636)
+rotation = Vector3(-0.106, -2.356, 0.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S4_Spiral/Seg02"]
+mesh = SubResource("bmsz_2p40_0p40_3p40")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S4_Spiral/Seg02"]
+shape = SubResource("bssz_2p40_0p40_3p40")
+
+[node name="Seg03" type="StaticBody3D" parent="S4_Spiral"]
+position = Vector3(-8.019, 0.850, -6.914)
+rotation = Vector3(-0.106, -2.670, 0.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S4_Spiral/Seg03"]
+mesh = SubResource("bmsz_2p40_0p40_3p40")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S4_Spiral/Seg03"]
+shape = SubResource("bssz_2p40_0p40_3p40")
+
+[node name="Seg04" type="StaticBody3D" parent="S4_Spiral"]
+position = Vector3(-8.889, 1.150, -9.592)
+rotation = Vector3(-0.106, -2.985, 0.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S4_Spiral/Seg04"]
+mesh = SubResource("bmsz_2p40_0p40_3p40")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S4_Spiral/Seg04"]
+shape = SubResource("bssz_2p40_0p40_3p40")
+
+[node name="Laser04" type="Area3D" parent="S4_Spiral"]
+script = SubResource("gd_laser")
+position = Vector3(-8.889, 1.950, -9.592)
+rotation = Vector3(-0.106, -2.985, 0.000)
+blink = true
+on_time = 1.500
+off_time = 1.000
+phase = 2.800
+
+[node name="Mesh" type="MeshInstance3D" parent="S4_Spiral/Laser04"]
+mesh = SubResource("bmsz_2p40_0p12_0p12")
+material_override = SubResource("mat_laser")
+
+[node name="Col" type="CollisionShape3D" parent="S4_Spiral/Laser04"]
+shape = SubResource("bssz_2p40_0p12_0p12")
+
+[node name="Seg05" type="StaticBody3D" parent="S4_Spiral"]
+position = Vector3(-8.889, 1.450, -12.408)
+rotation = Vector3(-0.106, -3.299, 0.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S4_Spiral/Seg05"]
+mesh = SubResource("bmsz_2p40_0p40_3p40")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S4_Spiral/Seg05"]
+shape = SubResource("bssz_2p40_0p40_3p40")
+
+[node name="Seg06" type="StaticBody3D" parent="S4_Spiral"]
+position = Vector3(-8.019, 1.750, -15.086)
+rotation = Vector3(-0.106, -3.613, 0.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S4_Spiral/Seg06"]
+mesh = SubResource("bmsz_2p40_0p40_3p40")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S4_Spiral/Seg06"]
+shape = SubResource("bssz_2p40_0p40_3p40")
+
+[node name="Pusher06" type="AnimatableBody3D" parent="S4_Spiral"]
+script = SubResource("gd_mover")
+position = Vector3(-8.019, 2.750, -15.086)
+rotation = Vector3(-0.106, -3.613, 0.000)
+amp = 0.85
+speed = 1.800
+phase = 3.000
+
+[node name="Mesh" type="MeshInstance3D" parent="S4_Spiral/Pusher06"]
+mesh = SubResource("bmsz_1p00_1p60_1p00")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S4_Spiral/Pusher06"]
+shape = SubResource("bssz_1p00_1p60_1p00")
+
+[node name="Seg07" type="StaticBody3D" parent="S4_Spiral"]
+position = Vector3(-6.364, 2.050, -17.364)
+rotation = Vector3(-0.106, -3.927, 0.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S4_Spiral/Seg07"]
+mesh = SubResource("bmsz_2p40_0p40_3p40")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S4_Spiral/Seg07"]
+shape = SubResource("bssz_2p40_0p40_3p40")
+
+[node name="Seg08" type="StaticBody3D" parent="S4_Spiral"]
+position = Vector3(-4.086, 2.350, -19.019)
+rotation = Vector3(-0.106, -4.241, 0.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S4_Spiral/Seg08"]
+mesh = SubResource("bmsz_2p40_0p40_3p40")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S4_Spiral/Seg08"]
+shape = SubResource("bssz_2p40_0p40_3p40")
+
+[node name="Laser08" type="Area3D" parent="S4_Spiral"]
+script = SubResource("gd_laser")
+position = Vector3(-4.086, 3.150, -19.019)
+rotation = Vector3(-0.106, -4.241, 0.000)
+blink = true
+on_time = 1.500
+off_time = 1.000
+phase = 5.600
+
+[node name="Mesh" type="MeshInstance3D" parent="S4_Spiral/Laser08"]
+mesh = SubResource("bmsz_2p40_0p12_0p12")
+material_override = SubResource("mat_laser")
+
+[node name="Col" type="CollisionShape3D" parent="S4_Spiral/Laser08"]
+shape = SubResource("bssz_2p40_0p12_0p12")
+
+[node name="Seg09" type="StaticBody3D" parent="S4_Spiral"]
+position = Vector3(-1.408, 2.650, -19.889)
+rotation = Vector3(-0.106, -4.555, 0.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S4_Spiral/Seg09"]
+mesh = SubResource("bmsz_2p40_0p40_3p40")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S4_Spiral/Seg09"]
+shape = SubResource("bssz_2p40_0p40_3p40")
+
+[node name="Seg10" type="StaticBody3D" parent="S4_Spiral"]
+position = Vector3(1.408, 2.950, -19.889)
+rotation = Vector3(-0.106, -4.869, 0.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S4_Spiral/Seg10"]
+mesh = SubResource("bmsz_2p40_0p40_3p40")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S4_Spiral/Seg10"]
+shape = SubResource("bssz_2p40_0p40_3p40")
+
+[node name="Seg11" type="StaticBody3D" parent="S4_Spiral"]
+position = Vector3(4.086, 3.250, -19.019)
+rotation = Vector3(-0.106, -5.184, 0.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S4_Spiral/Seg11"]
+mesh = SubResource("bmsz_2p40_0p40_3p40")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S4_Spiral/Seg11"]
+shape = SubResource("bssz_2p40_0p40_3p40")
+
+[node name="Pusher11" type="AnimatableBody3D" parent="S4_Spiral"]
+script = SubResource("gd_mover")
+position = Vector3(4.086, 4.250, -19.019)
+rotation = Vector3(-0.106, -5.184, 0.000)
+amp = 0.85
+speed = 2.200
+phase = 5.500
+
+[node name="Mesh" type="MeshInstance3D" parent="S4_Spiral/Pusher11"]
+mesh = SubResource("bmsz_1p00_1p60_1p00")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S4_Spiral/Pusher11"]
+shape = SubResource("bssz_1p00_1p60_1p00")
+
+[node name="Seg12" type="StaticBody3D" parent="S4_Spiral"]
+position = Vector3(6.364, 3.550, -17.364)
+rotation = Vector3(-0.106, -5.498, 0.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S4_Spiral/Seg12"]
+mesh = SubResource("bmsz_2p40_0p40_3p40")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S4_Spiral/Seg12"]
+shape = SubResource("bssz_2p40_0p40_3p40")
+
+[node name="Seg13" type="StaticBody3D" parent="S4_Spiral"]
+position = Vector3(8.019, 3.850, -15.086)
+rotation = Vector3(-0.106, -5.812, 0.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S4_Spiral/Seg13"]
+mesh = SubResource("bmsz_2p40_0p40_3p40")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S4_Spiral/Seg13"]
+shape = SubResource("bssz_2p40_0p40_3p40")
+
+[node name="Seg14" type="StaticBody3D" parent="S4_Spiral"]
+position = Vector3(8.889, 4.150, -12.408)
+rotation = Vector3(-0.106, -6.126, 0.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S4_Spiral/Seg14"]
+mesh = SubResource("bmsz_2p40_0p40_3p40")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S4_Spiral/Seg14"]
+shape = SubResource("bssz_2p40_0p40_3p40")
+
+[node name="Spinner14" type="AnimatableBody3D" parent="S4_Spiral"]
+script = SubResource("gd_spinner")
+position = Vector3(8.889, 4.950, -12.408)
+speed = 2.0
+
+[node name="Mesh" type="MeshInstance3D" parent="S4_Spiral/Spinner14"]
+mesh = SubResource("bmsz_2p20_0p40_0p40")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S4_Spiral/Spinner14"]
+shape = SubResource("bssz_2p20_0p40_0p40")
+
+[node name="Seg15" type="StaticBody3D" parent="S4_Spiral"]
+position = Vector3(8.889, 4.450, -9.592)
+rotation = Vector3(-0.106, -6.440, 0.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S4_Spiral/Seg15"]
+mesh = SubResource("bmsz_2p40_0p40_3p40")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S4_Spiral/Seg15"]
+shape = SubResource("bssz_2p40_0p40_3p40")
+
+[node name="Seg16" type="StaticBody3D" parent="S4_Spiral"]
+position = Vector3(8.019, 4.750, -6.914)
+rotation = Vector3(-0.106, -6.754, 0.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S4_Spiral/Seg16"]
+mesh = SubResource("bmsz_2p40_0p40_3p40")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S4_Spiral/Seg16"]
+shape = SubResource("bssz_2p40_0p40_3p40")
+
+[node name="Laser16" type="Area3D" parent="S4_Spiral"]
+script = SubResource("gd_laser")
+position = Vector3(8.019, 5.550, -6.914)
+rotation = Vector3(-0.106, -6.754, 0.000)
+blink = true
+on_time = 1.500
+off_time = 1.000
+phase = 11.200
+
+[node name="Mesh" type="MeshInstance3D" parent="S4_Spiral/Laser16"]
+mesh = SubResource("bmsz_2p40_0p12_0p12")
+material_override = SubResource("mat_laser")
+
+[node name="Col" type="CollisionShape3D" parent="S4_Spiral/Laser16"]
+shape = SubResource("bssz_2p40_0p12_0p12")
+
+[node name="Seg17" type="StaticBody3D" parent="S4_Spiral"]
+position = Vector3(6.364, 5.050, -4.636)
+rotation = Vector3(-0.106, -7.069, 0.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S4_Spiral/Seg17"]
+mesh = SubResource("bmsz_2p40_0p40_3p40")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S4_Spiral/Seg17"]
+shape = SubResource("bssz_2p40_0p40_3p40")
+
+[node name="Laser17" type="Area3D" parent="S4_Spiral"]
+script = SubResource("gd_laser")
+position = Vector3(6.364, 5.850, -4.636)
+rotation = Vector3(-0.106, -7.069, 0.000)
+blink = true
+on_time = 1.500
+off_time = 1.000
+phase = 11.900
+
+[node name="Mesh" type="MeshInstance3D" parent="S4_Spiral/Laser17"]
+mesh = SubResource("bmsz_2p40_0p12_0p12")
+material_override = SubResource("mat_laser")
+
+[node name="Col" type="CollisionShape3D" parent="S4_Spiral/Laser17"]
+shape = SubResource("bssz_2p40_0p12_0p12")
+
+[node name="Seg18" type="StaticBody3D" parent="S4_Spiral"]
+position = Vector3(4.086, 5.350, -2.981)
+rotation = Vector3(-0.106, -7.383, 0.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S4_Spiral/Seg18"]
+mesh = SubResource("bmsz_2p40_0p40_3p40")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S4_Spiral/Seg18"]
+shape = SubResource("bssz_2p40_0p40_3p40")
+
+[node name="Seg19" type="StaticBody3D" parent="S4_Spiral"]
+position = Vector3(1.408, 5.650, -2.111)
+rotation = Vector3(-0.106, -7.697, 0.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S4_Spiral/Seg19"]
+mesh = SubResource("bmsz_2p40_0p40_3p40")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S4_Spiral/Seg19"]
+shape = SubResource("bssz_2p40_0p40_3p40")
+
+[node name="Seg20" type="StaticBody3D" parent="S4_Spiral"]
+position = Vector3(-1.408, 5.950, -2.111)
+rotation = Vector3(-0.106, -8.011, 0.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S4_Spiral/Seg20"]
+mesh = SubResource("bmsz_2p40_0p40_3p40")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S4_Spiral/Seg20"]
+shape = SubResource("bssz_2p40_0p40_3p40")
+
+[node name="Pusher20" type="AnimatableBody3D" parent="S4_Spiral"]
+script = SubResource("gd_mover")
+position = Vector3(-1.408, 6.950, -2.111)
+rotation = Vector3(-0.106, -8.011, 0.000)
+amp = 0.85
+speed = 2.200
+phase = 10.000
+
+[node name="Mesh" type="MeshInstance3D" parent="S4_Spiral/Pusher20"]
+mesh = SubResource("bmsz_1p00_1p60_1p00")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S4_Spiral/Pusher20"]
+shape = SubResource("bssz_1p00_1p60_1p00")
+
+[node name="Seg21" type="StaticBody3D" parent="S4_Spiral"]
+position = Vector3(-4.086, 6.250, -2.981)
+rotation = Vector3(-0.106, -8.325, 0.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S4_Spiral/Seg21"]
+mesh = SubResource("bmsz_2p40_0p40_3p40")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S4_Spiral/Seg21"]
+shape = SubResource("bssz_2p40_0p40_3p40")
+
+[node name="Seg22" type="StaticBody3D" parent="S4_Spiral"]
+position = Vector3(-6.364, 6.550, -4.636)
+rotation = Vector3(-0.106, -8.639, 0.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S4_Spiral/Seg22"]
+mesh = SubResource("bmsz_2p40_0p40_3p40")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S4_Spiral/Seg22"]
+shape = SubResource("bssz_2p40_0p40_3p40")
+
+[node name="Spinner22" type="AnimatableBody3D" parent="S4_Spiral"]
+script = SubResource("gd_spinner")
+position = Vector3(-6.364, 7.350, -4.636)
+speed = -2.4
+
+[node name="Mesh" type="MeshInstance3D" parent="S4_Spiral/Spinner22"]
+mesh = SubResource("bmsz_2p20_0p40_0p40")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S4_Spiral/Spinner22"]
+shape = SubResource("bssz_2p20_0p40_0p40")
+
+[node name="Seg23" type="StaticBody3D" parent="S4_Spiral"]
+position = Vector3(-8.019, 6.850, -6.914)
+rotation = Vector3(-0.106, -8.954, 0.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S4_Spiral/Seg23"]
+mesh = SubResource("bmsz_2p40_0p40_3p40")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S4_Spiral/Seg23"]
+shape = SubResource("bssz_2p40_0p40_3p40")
+
+[node name="Seg24" type="StaticBody3D" parent="S4_Spiral"]
+position = Vector3(-8.889, 7.150, -9.592)
+rotation = Vector3(-0.106, -9.268, 0.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S4_Spiral/Seg24"]
+mesh = SubResource("bmsz_2p40_0p40_3p40")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S4_Spiral/Seg24"]
+shape = SubResource("bssz_2p40_0p40_3p40")
+
+[node name="Pusher24" type="AnimatableBody3D" parent="S4_Spiral"]
+script = SubResource("gd_mover")
+position = Vector3(-8.889, 8.150, -9.592)
+rotation = Vector3(-0.106, -9.268, 0.000)
+amp = 0.85
+speed = 1.800
+phase = 12.000
+
+[node name="Mesh" type="MeshInstance3D" parent="S4_Spiral/Pusher24"]
+mesh = SubResource("bmsz_1p00_1p60_1p00")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S4_Spiral/Pusher24"]
+shape = SubResource("bssz_1p00_1p60_1p00")
+
+[node name="Seg25" type="StaticBody3D" parent="S4_Spiral"]
+position = Vector3(-8.889, 7.450, -12.408)
+rotation = Vector3(-0.106, -9.582, 0.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S4_Spiral/Seg25"]
+mesh = SubResource("bmsz_2p40_0p40_3p40")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S4_Spiral/Seg25"]
+shape = SubResource("bssz_2p40_0p40_3p40")
+
+[node name="Seg26" type="StaticBody3D" parent="S4_Spiral"]
+position = Vector3(-8.019, 7.750, -15.086)
+rotation = Vector3(-0.106, -9.896, 0.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S4_Spiral/Seg26"]
+mesh = SubResource("bmsz_2p40_0p40_3p40")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S4_Spiral/Seg26"]
+shape = SubResource("bssz_2p40_0p40_3p40")
+
+[node name="Laser26" type="Area3D" parent="S4_Spiral"]
+script = SubResource("gd_laser")
+position = Vector3(-8.019, 8.550, -15.086)
+rotation = Vector3(-0.106, -9.896, 0.000)
+blink = true
+on_time = 1.500
+off_time = 1.000
+phase = 18.200
+
+[node name="Mesh" type="MeshInstance3D" parent="S4_Spiral/Laser26"]
+mesh = SubResource("bmsz_2p40_0p12_0p12")
+material_override = SubResource("mat_laser")
+
+[node name="Col" type="CollisionShape3D" parent="S4_Spiral/Laser26"]
+shape = SubResource("bssz_2p40_0p12_0p12")
+
+[node name="Seg27" type="StaticBody3D" parent="S4_Spiral"]
+position = Vector3(-6.364, 8.050, -17.364)
+rotation = Vector3(-0.106, -10.210, 0.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S4_Spiral/Seg27"]
+mesh = SubResource("bmsz_2p40_0p40_3p40")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S4_Spiral/Seg27"]
+shape = SubResource("bssz_2p40_0p40_3p40")
+
+[node name="Seg28" type="StaticBody3D" parent="S4_Spiral"]
+position = Vector3(-4.086, 8.350, -19.019)
+rotation = Vector3(-0.106, -10.524, 0.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S4_Spiral/Seg28"]
+mesh = SubResource("bmsz_2p40_0p40_3p40")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S4_Spiral/Seg28"]
+shape = SubResource("bssz_2p40_0p40_3p40")
+
+[node name="Seg29" type="StaticBody3D" parent="S4_Spiral"]
+position = Vector3(-1.408, 8.650, -19.889)
+rotation = Vector3(-0.106, -10.838, 0.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S4_Spiral/Seg29"]
+mesh = SubResource("bmsz_2p40_0p40_3p40")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S4_Spiral/Seg29"]
+shape = SubResource("bssz_2p40_0p40_3p40")
+
+[node name="S5_Watermelon" type="Node3D" parent="."]
+position = Vector3(0.000, 15.250, -154.000)
+
+[node name="Label" type="Label3D" parent="S5_Watermelon"]
+script = SubResource("gd_bob")
+position = Vector3(0.000, 4.000, 0.000)
+billboard = 1
+text = "5 - WATERMELONS"
+font_size = 64
+pixel_size = 0.02
+
+[node name="StartPad" type="StaticBody3D" parent="S5_Watermelon"]
+position = Vector3(0.000, -0.500, 0.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S5_Watermelon/StartPad"]
+mesh = SubResource("bmsz_6p00_1p00_6p00")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S5_Watermelon/StartPad"]
+shape = SubResource("bssz_6p00_1p00_6p00")
+
+[node name="Checkpoint" type="Area3D" parent="S5_Watermelon"]
+script = SubResource("gd_checkpoint")
+position = Vector3(0.000, 2.000, 0.000)
+
+[node name="Col" type="CollisionShape3D" parent="S5_Watermelon/Checkpoint"]
+shape = SubResource("bssz_6p00_4p00_6p00")
+
+[node name="FallKill" type="Area3D" parent="S5_Watermelon"]
+script = SubResource("gd_kill")
+position = Vector3(0.000, -10.000, -22.500)
+
+[node name="Col" type="CollisionShape3D" parent="S5_Watermelon/FallKill"]
+shape = SubResource("bssz_140p00_1p00_85p00")
+
+[node name="Walkway" type="StaticBody3D" parent="S5_Watermelon"]
+position = Vector3(0.000, -0.500, -22.500)
+
+[node name="Mesh" type="MeshInstance3D" parent="S5_Watermelon/Walkway"]
+mesh = SubResource("bmsz_6p00_1p00_39p00")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S5_Watermelon/Walkway"]
+shape = SubResource("bssz_6p00_1p00_39p00")
+
+[node name="Pedestal0" type="StaticBody3D" parent="S5_Watermelon"]
+position = Vector3(-6.500, -0.500, -8.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S5_Watermelon/Pedestal0"]
+mesh = SubResource("bmsz_2p00_3p00_2p00")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S5_Watermelon/Pedestal0"]
+shape = SubResource("bssz_2p00_3p00_2p00")
+
+[node name="Thrower0" type="Node3D" parent="S5_Watermelon"]
+script = SubResource("gd_thrower")
+position = Vector3(-6.500, 2.200, -8.000)
+dir = 1.000
+interval = 2.4
+delay = 0.000
+power = 9.0
+
+[node name="Mesh" type="MeshInstance3D" parent="S5_Watermelon/Thrower0"]
+mesh = SubResource("bmsz_1p20_1p20_1p20")
+material_override = SubResource("mat_white")
+
+[node name="Pedestal1" type="StaticBody3D" parent="S5_Watermelon"]
+position = Vector3(6.500, -0.500, -13.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S5_Watermelon/Pedestal1"]
+mesh = SubResource("bmsz_2p00_3p00_2p00")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S5_Watermelon/Pedestal1"]
+shape = SubResource("bssz_2p00_3p00_2p00")
+
+[node name="Thrower1" type="Node3D" parent="S5_Watermelon"]
+script = SubResource("gd_thrower")
+position = Vector3(6.500, 2.200, -13.000)
+dir = -1.000
+interval = 2.4
+delay = 0.600
+power = 9.0
+
+[node name="Mesh" type="MeshInstance3D" parent="S5_Watermelon/Thrower1"]
+mesh = SubResource("bmsz_1p20_1p20_1p20")
+material_override = SubResource("mat_white")
+
+[node name="Pedestal2" type="StaticBody3D" parent="S5_Watermelon"]
+position = Vector3(-6.500, -0.500, -18.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S5_Watermelon/Pedestal2"]
+mesh = SubResource("bmsz_2p00_3p00_2p00")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S5_Watermelon/Pedestal2"]
+shape = SubResource("bssz_2p00_3p00_2p00")
+
+[node name="Thrower2" type="Node3D" parent="S5_Watermelon"]
+script = SubResource("gd_thrower")
+position = Vector3(-6.500, 2.200, -18.000)
+dir = 1.000
+interval = 2.4
+delay = 1.200
+power = 9.0
+
+[node name="Mesh" type="MeshInstance3D" parent="S5_Watermelon/Thrower2"]
+mesh = SubResource("bmsz_1p20_1p20_1p20")
+material_override = SubResource("mat_white")
+
+[node name="Pedestal3" type="StaticBody3D" parent="S5_Watermelon"]
+position = Vector3(6.500, -0.500, -23.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S5_Watermelon/Pedestal3"]
+mesh = SubResource("bmsz_2p00_3p00_2p00")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S5_Watermelon/Pedestal3"]
+shape = SubResource("bssz_2p00_3p00_2p00")
+
+[node name="Thrower3" type="Node3D" parent="S5_Watermelon"]
+script = SubResource("gd_thrower")
+position = Vector3(6.500, 2.200, -23.000)
+dir = -1.000
+interval = 2.4
+delay = 1.800
+power = 9.0
+
+[node name="Mesh" type="MeshInstance3D" parent="S5_Watermelon/Thrower3"]
+mesh = SubResource("bmsz_1p20_1p20_1p20")
+material_override = SubResource("mat_white")
+
+[node name="Pedestal4" type="StaticBody3D" parent="S5_Watermelon"]
+position = Vector3(-6.500, -0.500, -28.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S5_Watermelon/Pedestal4"]
+mesh = SubResource("bmsz_2p00_3p00_2p00")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S5_Watermelon/Pedestal4"]
+shape = SubResource("bssz_2p00_3p00_2p00")
+
+[node name="Thrower4" type="Node3D" parent="S5_Watermelon"]
+script = SubResource("gd_thrower")
+position = Vector3(-6.500, 2.200, -28.000)
+dir = 1.000
+interval = 2.4
+delay = 2.400
+power = 9.0
+
+[node name="Mesh" type="MeshInstance3D" parent="S5_Watermelon/Thrower4"]
+mesh = SubResource("bmsz_1p20_1p20_1p20")
+material_override = SubResource("mat_white")
+
+[node name="Pedestal5" type="StaticBody3D" parent="S5_Watermelon"]
+position = Vector3(6.500, -0.500, -33.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S5_Watermelon/Pedestal5"]
+mesh = SubResource("bmsz_2p00_3p00_2p00")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S5_Watermelon/Pedestal5"]
+shape = SubResource("bssz_2p00_3p00_2p00")
+
+[node name="Thrower5" type="Node3D" parent="S5_Watermelon"]
+script = SubResource("gd_thrower")
+position = Vector3(6.500, 2.200, -33.000)
+dir = -1.000
+interval = 2.4
+delay = 3.000
+power = 9.0
+
+[node name="Mesh" type="MeshInstance3D" parent="S5_Watermelon/Thrower5"]
+mesh = SubResource("bmsz_1p20_1p20_1p20")
+material_override = SubResource("mat_white")
+
+[node name="Pedestal6" type="StaticBody3D" parent="S5_Watermelon"]
+position = Vector3(-6.500, -0.500, -38.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S5_Watermelon/Pedestal6"]
+mesh = SubResource("bmsz_2p00_3p00_2p00")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S5_Watermelon/Pedestal6"]
+shape = SubResource("bssz_2p00_3p00_2p00")
+
+[node name="Thrower6" type="Node3D" parent="S5_Watermelon"]
+script = SubResource("gd_thrower")
+position = Vector3(-6.500, 2.200, -38.000)
+dir = 1.000
+interval = 2.4
+delay = 3.600
+power = 9.0
+
+[node name="Mesh" type="MeshInstance3D" parent="S5_Watermelon/Thrower6"]
+mesh = SubResource("bmsz_1p20_1p20_1p20")
+material_override = SubResource("mat_white")
+
+[node name="S6_CartRoad" type="Node3D" parent="."]
+position = Vector3(0.000, 15.250, -199.000)
+
+[node name="Label" type="Label3D" parent="S6_CartRoad"]
+script = SubResource("gd_bob")
+position = Vector3(0.000, 4.000, 0.000)
+billboard = 1
+text = "6 - CART ROAD"
+font_size = 64
+pixel_size = 0.02
+
+[node name="StartPad" type="StaticBody3D" parent="S6_CartRoad"]
+position = Vector3(0.000, -0.500, 0.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S6_CartRoad/StartPad"]
+mesh = SubResource("bmsz_6p00_1p00_6p00")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S6_CartRoad/StartPad"]
+shape = SubResource("bssz_6p00_1p00_6p00")
+
+[node name="Checkpoint" type="Area3D" parent="S6_CartRoad"]
+script = SubResource("gd_checkpoint")
+position = Vector3(0.000, 2.000, 0.000)
+
+[node name="Col" type="CollisionShape3D" parent="S6_CartRoad/Checkpoint"]
+shape = SubResource("bssz_6p00_4p00_6p00")
+
+[node name="FallKill" type="Area3D" parent="S6_CartRoad"]
+script = SubResource("gd_kill")
+position = Vector3(0.000, -10.000, -37.500)
+
+[node name="Col" type="CollisionShape3D" parent="S6_CartRoad/FallKill"]
+shape = SubResource("bssz_140p00_1p00_115p00")
+
+[node name="Road0" type="StaticBody3D" parent="S6_CartRoad"]
+position = Vector3(0.000, -0.250, -8.500)
+
+[node name="Mesh" type="MeshInstance3D" parent="S6_CartRoad/Road0"]
+mesh = SubResource("bmsz_1p40_0p50_12p40")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S6_CartRoad/Road0"]
+shape = SubResource("bssz_1p40_0p50_12p40")
+
+[node name="Road1" type="StaticBody3D" parent="S6_CartRoad"]
+position = Vector3(3.000, -0.250, -14.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S6_CartRoad/Road1"]
+mesh = SubResource("bmsz_7p40_0p50_1p40")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S6_CartRoad/Road1"]
+shape = SubResource("bssz_7p40_0p50_1p40")
+
+[node name="Road2" type="StaticBody3D" parent="S6_CartRoad"]
+position = Vector3(6.000, -0.250, -19.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S6_CartRoad/Road2"]
+mesh = SubResource("bmsz_1p40_0p50_11p40")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S6_CartRoad/Road2"]
+shape = SubResource("bssz_1p40_0p50_11p40")
+
+[node name="Road3" type="StaticBody3D" parent="S6_CartRoad"]
+position = Vector3(1.000, -0.250, -24.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S6_CartRoad/Road3"]
+mesh = SubResource("bmsz_11p40_0p50_1p40")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S6_CartRoad/Road3"]
+shape = SubResource("bssz_11p40_0p50_1p40")
+
+[node name="Road4" type="StaticBody3D" parent="S6_CartRoad"]
+position = Vector3(-4.000, -0.250, -29.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S6_CartRoad/Road4"]
+mesh = SubResource("bmsz_1p40_0p50_11p40")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S6_CartRoad/Road4"]
+shape = SubResource("bssz_1p40_0p50_11p40")
+
+[node name="Road5" type="StaticBody3D" parent="S6_CartRoad"]
+position = Vector3(-2.000, -0.250, -34.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S6_CartRoad/Road5"]
+mesh = SubResource("bmsz_5p40_0p50_1p40")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S6_CartRoad/Road5"]
+shape = SubResource("bssz_5p40_0p50_1p40")
+
+[node name="Road6" type="StaticBody3D" parent="S6_CartRoad"]
+position = Vector3(0.000, -0.250, -37.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S6_CartRoad/Road6"]
+mesh = SubResource("bmsz_1p40_0p50_7p40")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S6_CartRoad/Road6"]
+shape = SubResource("bssz_1p40_0p50_7p40")
+
+[node name="FloorLaser0" type="Area3D" parent="S6_CartRoad"]
+script = SubResource("gd_laser")
+position = Vector3(0.000, 0.120, -8.000)
+blink = false
+on_time = 1.400
+off_time = 1.000
+phase = 0.000
+
+[node name="Mesh" type="MeshInstance3D" parent="S6_CartRoad/FloorLaser0"]
+mesh = SubResource("bmsz_1p40_0p18_0p18")
+material_override = SubResource("mat_laser")
+
+[node name="Col" type="CollisionShape3D" parent="S6_CartRoad/FloorLaser0"]
+shape = SubResource("bssz_1p40_0p18_0p18")
+
+[node name="FloorLaser1" type="Area3D" parent="S6_CartRoad"]
+script = SubResource("gd_laser")
+position = Vector3(6.000, 0.120, -19.000)
+blink = true
+on_time = 1.400
+off_time = 1.000
+phase = 0.800
+
+[node name="Mesh" type="MeshInstance3D" parent="S6_CartRoad/FloorLaser1"]
+mesh = SubResource("bmsz_1p40_0p18_0p18")
+material_override = SubResource("mat_laser")
+
+[node name="Col" type="CollisionShape3D" parent="S6_CartRoad/FloorLaser1"]
+shape = SubResource("bssz_1p40_0p18_0p18")
+
+[node name="FloorLaser2" type="Area3D" parent="S6_CartRoad"]
+script = SubResource("gd_laser")
+position = Vector3(-4.000, 0.120, -29.000)
+blink = false
+on_time = 1.400
+off_time = 1.000
+phase = 1.600
+
+[node name="Mesh" type="MeshInstance3D" parent="S6_CartRoad/FloorLaser2"]
+mesh = SubResource("bmsz_1p40_0p18_0p18")
+material_override = SubResource("mat_laser")
+
+[node name="Col" type="CollisionShape3D" parent="S6_CartRoad/FloorLaser2"]
+shape = SubResource("bssz_1p40_0p18_0p18")
+
+[node name="FloorLaser3" type="Area3D" parent="S6_CartRoad"]
+script = SubResource("gd_laser")
+position = Vector3(-4.000, 0.120, -32.000)
+blink = true
+on_time = 1.400
+off_time = 1.000
+phase = 2.400
+
+[node name="Mesh" type="MeshInstance3D" parent="S6_CartRoad/FloorLaser3"]
+mesh = SubResource("bmsz_1p40_0p18_0p18")
+material_override = SubResource("mat_laser")
+
+[node name="Col" type="CollisionShape3D" parent="S6_CartRoad/FloorLaser3"]
+shape = SubResource("bssz_1p40_0p18_0p18")
+
+[node name="FloorLaser4" type="Area3D" parent="S6_CartRoad"]
+script = SubResource("gd_laser")
+position = Vector3(0.000, 0.120, -37.000)
+blink = true
+on_time = 1.400
+off_time = 1.000
+phase = 3.200
+
+[node name="Mesh" type="MeshInstance3D" parent="S6_CartRoad/FloorLaser4"]
+mesh = SubResource("bmsz_1p40_0p18_0p18")
+material_override = SubResource("mat_laser")
+
+[node name="Col" type="CollisionShape3D" parent="S6_CartRoad/FloorLaser4"]
+shape = SubResource("bssz_1p40_0p18_0p18")
+
+[node name="Rocker0" type="AnimatableBody3D" parent="S6_CartRoad"]
+script = SubResource("gd_rocker")
+position = Vector3(0.000, -0.250, -44.000)
+amp_deg = 15.0
+speed = 2.4
+phase = 0.000
+
+[node name="Mesh" type="MeshInstance3D" parent="S6_CartRoad/Rocker0"]
+mesh = SubResource("bmsz_3p60_0p50_4p00")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S6_CartRoad/Rocker0"]
+shape = SubResource("bssz_3p60_0p50_4p00")
+
+[node name="Rocker1" type="AnimatableBody3D" parent="S6_CartRoad"]
+script = SubResource("gd_rocker")
+position = Vector3(0.000, -0.250, -50.500)
+amp_deg = 15.0
+speed = 2.4
+phase = 3.142
+
+[node name="Mesh" type="MeshInstance3D" parent="S6_CartRoad/Rocker1"]
+mesh = SubResource("bmsz_3p60_0p50_4p00")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S6_CartRoad/Rocker1"]
+shape = SubResource("bssz_3p60_0p50_4p00")
+
+[node name="Rocker2" type="AnimatableBody3D" parent="S6_CartRoad"]
+script = SubResource("gd_rocker")
+position = Vector3(0.000, -0.250, -57.000)
+amp_deg = 15.0
+speed = 2.4
+phase = 0.000
+
+[node name="Mesh" type="MeshInstance3D" parent="S6_CartRoad/Rocker2"]
+mesh = SubResource("bmsz_3p60_0p50_4p00")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S6_CartRoad/Rocker2"]
+shape = SubResource("bssz_3p60_0p50_4p00")
+
+[node name="Rocker3" type="AnimatableBody3D" parent="S6_CartRoad"]
+script = SubResource("gd_rocker")
+position = Vector3(0.000, -0.250, -63.500)
+amp_deg = 15.0
+speed = 2.4
+phase = 3.142
+
+[node name="Mesh" type="MeshInstance3D" parent="S6_CartRoad/Rocker3"]
+mesh = SubResource("bmsz_3p60_0p50_4p00")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S6_CartRoad/Rocker3"]
+shape = SubResource("bssz_3p60_0p50_4p00")
+
+[node name="FinishPad" type="StaticBody3D" parent="S6_CartRoad"]
+position = Vector3(0.000, -0.500, -70.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="S6_CartRoad/FinishPad"]
+mesh = SubResource("bmsz_6p00_1p00_6p00")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="S6_CartRoad/FinishPad"]
+shape = SubResource("bssz_6p00_1p00_6p00")
+
+[node name="Finish" type="Area3D" parent="S6_CartRoad"]
+script = SubResource("gd_finish")
+position = Vector3(0.000, 2.000, -70.000)
+
+[node name="Col" type="CollisionShape3D" parent="S6_CartRoad/Finish"]
+shape = SubResource("bssz_6p00_4p00_6p00")
+
+[node name="FinishLabel" type="Label3D" parent="S6_CartRoad"]
+script = SubResource("gd_bob")
+position = Vector3(0.000, 4.000, -70.000)
+billboard = 1
+text = "FINISH"
+font_size = 64
+pixel_size = 0.02
+
+[node name="Player" type="CharacterBody3D" parent="." groups=["player"]]
+script = SubResource("gd_player")
+position = Vector3(0.000, 1.000, 0.000)
+
+[node name="Mesh" type="MeshInstance3D" parent="Player"]
+mesh = SubResource("bmsz_0p90_1p80_0p90")
+material_override = SubResource("mat_white")
+
+[node name="Col" type="CollisionShape3D" parent="Player"]
+shape = SubResource("cap")
+
+[node name="Camera3D" type="Camera3D" parent="Player"]
+position = Vector3(0.000, 6.000, 9.000)
+rotation = Vector3(-0.55, 0, 0)
+current = true

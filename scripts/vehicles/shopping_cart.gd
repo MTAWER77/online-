@@ -1,18 +1,11 @@
 extends CharacterBody3D
-## scripts/vehicles/shopping_cart.gd  —  v4 (Funny Air Control Edition / المرحلة 5)
+## scripts/vehicles/shopping_cart.gd  —  v5 (Simple Parkour Edition)
 ##
-## التصميم (زي v3):
-##  - الـ HOST هو الوحيد اللي بيحسب فيزياء العربية (دراكسيون + قفز + بنزين/فرامل
-##    القادم من الـ Client). مصدر حالة واحد = مستحيل العربية تختلف بين الجهازين.
-##  - الـ CLIENT بيبعت مدخلاته بس (بنزين + فرامل)، وبيعرض العربية من snapshots.
-##  - مفيش rollback ولا prediction على العربية => مفيش desync بالتصميم.
-##
-## تعديلات v4:
-##  - تقليل السرعة القصوى والقفز.
-##  - تحكّم محدود في الهوا (يحرّك شوية بس ما يطيرش) + جاذبية أعلى في الهوا.
-##  - اهتزاز عشوائي في التوجيه بيزيد مع السرعة (تحكم مستفز بيضحك).
-##  - ارتفاع قفزة عشوائي (85% - 120%).
-##  - دعم جيم باد: ذراع شمال = توجيه، ذراع يمين / تريجرز = بنزين/فرامل، A = قفز.
+## التصميم:
+##  - HOST بيحسب الفيزياء، CLIENT بيبعت المدخلات.
+##  - تم إلغاء الميلان البصري (Lean) والاهتزازات العشوائية (Chaos) لصالح تحكم دقيق.
+##  - قفزة ثابتة (Fixed Jump) لسهولة حساب المسافات في الباركور.
+##  - تحكم أفضل في الهواء (Air Control) لتسهيل القفز بين المنصات.
 
 enum ControlRole { ALL, STEER_JUMP, GAS_BRAKE }
 
@@ -21,41 +14,36 @@ const CARTON_FILES: Array = ["res://assets/models/egg_carton.glb"]
 const MELON_FILES: Array = ["res://assets/models/watermelon.glb", "res://assets/models/watermelon_lowpoly_free.glb"]
 
 @export_group("Speed")
-@export var max_speed: float = 11.0
-@export var acceleration: float = 7.5
-@export var brake_decel: float = 22.0
-@export var coast_drag: float = 2.2
-@export var gravity: float = 15.0
-@export var gas_response: float = 8.0
-@export var brake_response: float = 12.0
+@export var max_speed: float = 12.0 # زودنا السرعة شوية للباركور
+@export var acceleration: float = 10.0 # تسريع أسرع
+@export var brake_decel: float = 25.0 # فرملة أقوى عشان تقف بسرعة
+@export var coast_drag: float = 3.0
+@export var gravity: float = 18.0 # جاذبية أعلى عشان النطة تبقى سريعة (Snappy)
+@export var gas_response: float = 10.0
+@export var brake_response: float = 15.0
 
 @export_group("Steering")
-@export var turn_rate: float = 2.6
-@export var steer_response: float = 10.0
+@export var turn_rate: float = 3.0
+@export var steer_response: float = 12.0
 
 @export_group("Jump")
-@export var jump_velocity: float = 7.0
+@export var jump_velocity: float = 8.0
 @export var coyote_time: float = 0.12
 @export var jump_buffer_time: float = 0.15
-@export var fall_limit: float = -12.0
+@export var fall_limit: float = -15.0
 
-@export_group("Air Control")
-@export var air_steer_factor: float = 0.3
-@export var air_accel_factor: float = 0.15
-@export var air_gravity_mult: float = 1.35
-
-@export_group("Funny Chaos")
-@export var steer_wobble: float = 0.08
-@export var jump_random_min: float = 0.85
-@export var jump_random_max: float = 1.20
+@export_group("Air Control (Parkour)")
+@export var air_steer_factor: float = 0.8 # تحكم ممتاز في الهوا
+@export var air_accel_factor: float = 0.5 # تسريع في الهوا
+@export var air_gravity_mult: float = 1.0 # جاذبية عادية في الهوا
 
 @export_group("Crash")
-@export var crash_speed: float = 12.0
-@export var crash_duration: float = 1.5
+@export var crash_speed: float = 15.0
+@export var crash_duration: float = 1.0
 
 @export_group("Body & Visuals")
-@export var max_lean: float = 0.4
-@export var pitch_lean: float = 0.1
+@export var max_lean: float = 0.0 # تم إلغاء الميلان
+@export var pitch_lean: float = 0.0 # تم إلغاء الميلان
 @export var crash_lift: float = 0.32
 @export var crash_visual_speed: float = 10.0
 @export var camera_follow_speed: float = 30.0
@@ -67,20 +55,14 @@ const MELON_FILES: Array = ["res://assets/models/watermelon.glb", "res://assets/
 @export var cart_yaw_degrees: float = 180.0
 @export var basket_floor_y: float = 0.52
 
-@export_group("Chaos (Visual Only)")
-@export var pull_strength: float = 0.15
-@export var shimmy_strength: float = 0.2
-@export var skid_strength: float = 0.3
-@export var chaos_gain: float = 0.25
-
 @export_group("Hurt")
 @export var hurt_cooldown_time: float = 0.4
 
 @export_group("Network")
-@export var snapshot_hz: float = 30.0
+@export var snapshot_hz: float = 60.0
 @export var input_hz: float = 30.0
-@export var render_delay_base: float = 0.09
-@export var max_extrapolation: float = 0.12
+@export var render_delay_base: float = 0.08
+@export var max_extrapolation: float = 0.18
 @export var input_timeout: float = 0.35
 @export var peer_lost_timeout: float = 3.0
 @export var log_net_stats: bool = true
@@ -108,6 +90,7 @@ var _is_fallen: bool = false
 var _gas_smooth: float = 0.0
 var _brake_smooth: float = 0.0
 var _steer_smooth: float = 0.0
+var _ext_push: Vector3 = Vector3.ZERO # sideways push from rocking platforms
 var _spawn_transform: Transform3D
 
 # ---- Hurt / respawn ----
@@ -116,8 +99,6 @@ var _pending_respawn: bool = false
 var _last_hurt_reason: String = ""
 
 # ---- Visual ----
-var _vis_lean: float = 0.0
-var _vis_pitch: float = 0.0
 var _crash_vis: float = 0.0
 var _crash_side: float = 1.0
 var _model: Node3D
@@ -174,13 +155,12 @@ func _ready() -> void:
 
 func _log_startup() -> void:
 	var role_str: String = "ALL (offline)"
-	if _role == ControlRole.STEER_JUMP: role_str = "HOST (steer+jump, authoritative)"
-	elif _role == ControlRole.GAS_BRAKE: role_str = "CLIENT (gas+brake, input only)"
-	print("INIT: Cart v4 online=%s role=%s snap=%dticks input=%dticks" % [_online, role_str, _snapshot_every, _input_every])
+	if _role == ControlRole.STEER_JUMP: role_str = "HOST (steer+jump)"
+	elif _role == ControlRole.GAS_BRAKE: role_str = "CLIENT (gas+brake)"
+	print("INIT: Cart v5 Parkour online=%s role=%s" % [_online, role_str])
 
 
 func _ensure_input_actions() -> void:
-	# ---- Keyboard ----
 	var keys: Dictionary = {
 		&"move_forward": KEY_W, &"move_back": KEY_S,
 		&"move_left": KEY_A, &"move_right": KEY_D, &"jump": KEY_SPACE,
@@ -192,26 +172,19 @@ func _ensure_input_actions() -> void:
 		ev.physical_keycode = keys[action] as Key
 		InputMap.action_add_event(action, ev)
 
-	# ---- Gamepad (تصميم "ذراع وذراع") ----
-	# ذراع شمال أفقي = توجيه (A/D)
 	_add_joy_axis(&"move_left",  JOY_AXIS_LEFT_X, -1.0)
 	_add_joy_axis(&"move_right", JOY_AXIS_LEFT_X,  1.0)
-	# ذراع شمال عمودي = بنزين/فرامل (بديل للكيبورد)
 	_add_joy_axis(&"move_forward", JOY_AXIS_LEFT_Y, -1.0)
 	_add_joy_axis(&"move_back",    JOY_AXIS_LEFT_Y,  1.0)
-	# ذراع يمين عمودي = بنزين/فرامل (اللاعب اللي بيسوق)
 	_add_joy_axis(&"move_forward", JOY_AXIS_RIGHT_Y, -1.0)
 	_add_joy_axis(&"move_back",    JOY_AXIS_RIGHT_Y,  1.0)
-	# تريجرز (RT = بنزين، LT = فرامل) زي ألعاب السيارات
 	_add_joy_axis(&"move_forward", JOY_AXIS_TRIGGER_RIGHT, 1.0)
 	_add_joy_axis(&"move_back",    JOY_AXIS_TRIGGER_LEFT,  1.0)
-	# زر A = قفز
 	_add_joy_button(&"jump", JOY_BUTTON_A)
 
 
 func _add_joy_axis(action: StringName, axis: JoyAxis, value: float) -> void:
-	if not InputMap.has_action(action):
-		InputMap.add_action(action)
+	if not InputMap.has_action(action): InputMap.add_action(action)
 	var ev := InputEventJoypadMotion.new()
 	ev.axis = axis
 	ev.axis_value = value
@@ -219,8 +192,7 @@ func _add_joy_axis(action: StringName, axis: JoyAxis, value: float) -> void:
 
 
 func _add_joy_button(action: StringName, button: JoyButton) -> void:
-	if not InputMap.has_action(action):
-		InputMap.add_action(action)
+	if not InputMap.has_action(action): InputMap.add_action(action)
 	var ev := InputEventJoypadButton.new()
 	ev.button_index = button
 	InputMap.action_add_event(action, ev)
@@ -242,16 +214,15 @@ func _leave_to_menu() -> void:
 		get_tree().change_scene_to_file(menu_path)
 
 
-# =====================================================================
-# PUBLIC API
-# =====================================================================
 func set_checkpoint(target: Transform3D) -> void:
 	_spawn_transform = target
 
+func add_push(v: Vector3) -> void:
+	if _is_client: return
+	_ext_push = v
 
 func is_authoritative() -> bool:
 	return _authoritative
-
 
 func _hurt(reason: String = "generic", _damage: float = 1.0) -> void:
 	if _is_client: return
@@ -260,17 +231,14 @@ func _hurt(reason: String = "generic", _damage: float = 1.0) -> void:
 	_last_hurt_reason = reason
 	_pending_respawn = true
 
-
 func _respawn(_reason: String = "respawn") -> void:
 	_reset_to(_spawn_transform)
 	if _is_host and _sync != null:
 		_sync.notify_respawn(_spawn_transform.origin, _spawn_transform.basis.get_euler().y)
 
-
 func _reset_to(target: Transform3D) -> void:
 	_apply_reset_state(target)
 	_snap_camera()
-
 
 func _apply_reset_state(target: Transform3D) -> void:
 	global_position = target.origin
@@ -286,7 +254,6 @@ func _apply_reset_state(target: Transform3D) -> void:
 	_brake_smooth = 0.0
 	_steer_smooth = 0.0
 
-
 func _snap_camera() -> void:
 	_camera_rig.global_position = global_position + Vector3.UP
 	_camera_rig.rotation = Vector3(0.0, _yaw, 0.0)
@@ -295,9 +262,6 @@ func _snap_camera() -> void:
 	reset_physics_interpolation()
 
 
-# =====================================================================
-# PHYSICS
-# =====================================================================
 func _physics_process(delta: float) -> void:
 	if _is_client:
 		_client_tick()
@@ -367,11 +331,9 @@ func _control_step(delta: float, steer: float, brake: float, gas: float) -> bool
 	if _grounded: _coyote = coyote_time
 	else: _coyote = maxf(_coyote - delta, 0.0)
 
-	# --- جاذبية أقوى في الهوا عشان القفزة تبقى قصيرة وما تطيرش ---
 	var grav_eff: float = gravity if _grounded else gravity * air_gravity_mult
 	velocity.y -= grav_eff * delta
 
-	# --- معاملات التحكم في الهوا (محدود جدًا) ---
 	var air_steer_mul: float = 1.0 if _grounded else air_steer_factor
 	var air_gas_mul: float = 1.0 if _grounded else air_accel_factor
 
@@ -385,24 +347,21 @@ func _control_step(delta: float, steer: float, brake: float, gas: float) -> bool
 	else:
 		_speed = move_toward(_speed, 0.0, coast_drag * delta)
 
-	# --- فوضى: اهتزاز بسيط في التوجيه كل ما سرعتك تزيد ---
-	var wobble: float = 0.0
-	if speed_frac > 0.05 and not _is_fallen:
-		var t_now: float = Time.get_ticks_msec() * 0.001
-		wobble = (sin(t_now * 7.3) * 0.5 + sin(t_now * 3.1) * 0.5) * steer_wobble * speed_frac
-
+	# --- Parkour: تحكم مباشر بدون اهتزاز ---
 	var turn_factor: float = lerpf(0.5, 1.0, speed_frac) * air_steer_mul
-	_yaw += (_steer_smooth + wobble) * turn_rate * turn_factor * delta
+	_yaw += _steer_smooth * turn_rate * turn_factor * delta
 	rotation = Vector3(0.0, _yaw, 0.0)
 
 	var forward: Vector3 = Vector3(-sin(_yaw), 0.0, -cos(_yaw))
 	velocity.x = forward.x * _speed
 	velocity.z = forward.z * _speed
+	velocity.x += _ext_push.x
+	velocity.z += _ext_push.z
+	_ext_push = Vector3.ZERO
 
 	if _jump_buffer > 0.0 and _coyote > 0.0 and not _is_fallen:
-		# --- ارتفاع القفزة عشوائي شوية = مستفز وبيضحك ---
-		var jump_mult: float = randf_range(jump_random_min, jump_random_max)
-		velocity.y = jump_velocity * jump_mult
+		# --- Parkour: قفزة ثابتة مضمونة ---
+		velocity.y = jump_velocity 
 		_jump_buffer = 0.0
 		_coyote = 0.0
 
@@ -427,16 +386,11 @@ func _control_step(delta: float, steer: float, brake: float, gas: float) -> bool
 	return global_position.y < fall_limit
 
 
-# =====================================================================
-# CLIENT: عرض الـ snapshots
-# =====================================================================
 func _client_apply_snapshots() -> void:
 	_st_frames += 1
-	if _sync == null:
-		return
+	if _sync == null: return
 	var res: Dictionary = _sync.sample_state()
-	if not bool(res.get("valid", false)):
-		return
+	if not bool(res.get("valid", false)): return
 	var st: Dictionary = res["state"]
 
 	var pos: Vector3 = st.get("pos", global_position) as Vector3
@@ -460,9 +414,6 @@ func _client_apply_snapshots() -> void:
 		_snap_camera()
 
 
-# =====================================================================
-# VISUALS
-# =====================================================================
 func _process(delta: float) -> void:
 	if delta <= 0.0: return
 	_update_net_role()
@@ -474,7 +425,6 @@ func _process(delta: float) -> void:
 		visual_xf = get_global_transform_interpolated()
 
 	_update_visual_pose(delta)
-	_apply_chaos()
 	_update_camera(delta, visual_xf)
 	_update_wheels(delta)
 	_update_items(visual_xf, delta)
@@ -483,17 +433,13 @@ func _process(delta: float) -> void:
 
 
 func _update_visual_pose(delta: float) -> void:
-	var speed_frac: float = clampf(absf(_speed) / max_speed, 0.0, 1.0)
-	var lean_k: float = 1.0 - exp(-12.0 * delta)
-	_vis_lean = lerpf(_vis_lean, _steer_smooth * max_lean * speed_frac, lean_k)
-	_vis_pitch = lerpf(_vis_pitch, (_gas_smooth - _brake_smooth) * pitch_lean, lean_k)
-	if _crash_left <= 0.0: _crash_side = 1.0 if _vis_lean >= 0.0 else -1.0
+	# Parkour: إلغاء الميلان تماماً، العربية تفضل مستقيمة
+	if _crash_left <= 0.0: _crash_side = 1.0 
 	var crash_target: float = 1.0 if _crash_left > 0.0 else 0.0
 	_crash_vis = lerpf(_crash_vis, crash_target, 1.0 - exp(-crash_visual_speed * delta))
 
-	var roll: float = lerpf(_vis_lean, _crash_side * PI * 0.5, _crash_vis)
-	var pitch: float = lerpf(_vis_pitch, 0.0, _crash_vis)
-	_visual.basis = Basis.from_euler(Vector3(pitch, 0.0, roll))
+	var roll: float = lerpf(0.0, _crash_side * PI * 0.5, _crash_vis)
+	_visual.basis = Basis.from_euler(Vector3(0.0, 0.0, roll))
 	_visual.position = Vector3(0.0, crash_lift * _crash_vis, 0.0)
 
 
@@ -536,8 +482,8 @@ func _update_items(visual_xf: Transform3D, delta: float) -> void:
 func _update_hud() -> void:
 	var role_text: String
 	match _role:
-		ControlRole.STEER_JUMP: role_text = "HOST: STEER (A/D) + JUMP"
-		ControlRole.GAS_BRAKE: role_text = "CLIENT: GAS (W) + BRAKE (S)"
+		ControlRole.STEER_JUMP: role_text = "HOST: STEER + JUMP"
+		ControlRole.GAS_BRAKE: role_text = "CLIENT: GAS + BRAKE"
 		_: role_text = "OFFLINE"
 	var txt: String = "%s\nSPEED: %d km/h" % [role_text, int(absf(_speed) * 3.6)]
 	if _is_client and (_sync == null or not _sync.has_data()):
@@ -647,23 +593,6 @@ func _first_existing(paths: Array, fallback: String) -> String:
 	return fallback
 
 
-func _apply_chaos() -> void:
-	if _crash_left > 0.0 or _crash_vis > 0.02:
-		return
-	var speed_frac: float = clampf(absf(_speed) / max_speed, 0.0, 1.0)
-	var gate: float = smoothstep(0.0, 0.15, speed_frac)
-	if gate <= 0.0:
-		return
-	var t: float = Time.get_ticks_msec() / 1000.0
-	var pull: float = (0.7 * sin(t * 0.45) + 0.5 * sin(t * 1.13)) * pull_strength
-	var shimmy: float = sin(t * 14.0) * speed_frac * shimmy_strength
-	var skid: float = sin(t * 6.0) * _brake_smooth * skid_strength
-	var chaos_z: float = (pull * speed_frac + shimmy + skid) * gate * chaos_gain
-	var chaos_x: float = cos(t * 12.0) * speed_frac * shimmy_strength * 0.5 * gate * chaos_gain
-	_visual.rotation.z += chaos_z
-	_visual.rotation.x += chaos_x
-
-
 # ---- Helpers الموديلات ----
 func _try_load(path: String) -> PackedScene:
 	if path.is_empty() or not ResourceLoader.exists(path): return null
@@ -714,9 +643,6 @@ func _make_item(parent: Node3D, pos: Vector3, scene: PackedScene, size: float, m
 	_items.append({"node": holder, "rest": pos, "off": Vector3.ZERO, "vel": Vector3.ZERO, "stiff": stiff, "damp": damp, "k": k, "lim": lim})
 
 
-# =====================================================================
-# NETWORK LAYER
-# =====================================================================
 func _net_setup() -> void:
 	if _sync == null:
 		push_warning("CartSync node not found under ShoppingCart — running local-only.")
@@ -772,9 +698,6 @@ func _get_ping_ms() -> int:
 	return int(clock.get_rtt_ms())
 
 
-# =====================================================================
-# STATS
-# =====================================================================
 func _log_stats(delta: float) -> void:
 	if not _online or not log_net_stats or _sync == null: return
 	_stats_timer += delta
@@ -786,8 +709,8 @@ func _log_stats(delta: float) -> void:
 		var rate: float = float(s["received"]) / t
 		var status: String = "OK"
 		if rate < float(snapshot_hz) * 0.5: status = "LOSS"
-		print("NET [%s] CLIENT snaps: %.1f/s | buf: %d | rejected: %d | extrap: %d | ping: %dms" % [
-			status, rate, int(s["buffered"]), int(s["rejected"]), int(s["extrapolations"]), ping])
+		print("NET [%s] CLIENT snaps: %.1f/s | buf: %d | rejected: %d | underruns: %d | delay: %dms | jitter: %dms | ping: %dms" % [
+			status, rate, int(s["buffered"]), int(s["rejected"]), int(s["underruns"]), int(s["delay_ms"]), int(s["jitter_ms"]), ping])
 	else:
 		var age: int = int(_sync.get_remote_input_age() * 1000.0)
 		var status_h: String = "OK"
