@@ -1,0 +1,1 @@
+Create a cinematic video shot about [SUBJECT] in [LOCATION]. Action: [ACTION]. Camera: [CAMERA_MOVE]. Lighting: [LIGHTING]. Mood: [MOOD]. Keep the subject consistent, natural motion, clean composition, no unwanted text, no logos, no watermark. Aspect ratio: [RATIO]. Duration: [DURATION].

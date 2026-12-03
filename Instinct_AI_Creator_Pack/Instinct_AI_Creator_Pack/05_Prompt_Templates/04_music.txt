@@ -1,0 +1,1 @@
+Compose original [GENRE] background music for a [TYPE_OF_VIDEO] video. Mood: [MOOD]. Tempo: [BPM] BPM. Instruments: [INSTRUMENTS]. Structure: short intro, build, main section, clean ending. No vocals unless requested. Do not imitate a specific copyrighted song or artist.

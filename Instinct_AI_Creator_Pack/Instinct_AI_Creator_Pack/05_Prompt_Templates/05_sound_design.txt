@@ -1,0 +1,1 @@
+Design an original sound-effects layer for this moment: [SCENE]. Include [SFX_TYPES]. Timing: synchronize accents with [EVENTS]. Keep dialogue intelligible and avoid clipping. Deliver separate effects where supported.

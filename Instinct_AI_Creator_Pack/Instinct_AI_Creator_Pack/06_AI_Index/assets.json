@@ -1,0 +1,102 @@
+{
+  "pack": "Instinct AI Creator Pack",
+  "version": "1.0",
+  "items": [
+    {
+      "file": "02_Images/Transparent_Overlays/speech_bubble.svg",
+      "type": "image",
+      "format": "svg",
+      "description": "speech bubble"
+    },
+    {
+      "file": "02_Images/Transparent_Overlays/star_burst.svg",
+      "type": "image",
+      "format": "svg",
+      "description": "star burst"
+    },
+    {
+      "file": "02_Images/Arrows_And_Circles/red_arrow.svg",
+      "type": "image",
+      "format": "svg",
+      "description": "red arrow"
+    },
+    {
+      "file": "02_Images/Arrows_And_Circles/yellow_highlight_circle.svg",
+      "type": "image",
+      "format": "svg",
+      "description": "yellow highlight circle"
+    },
+    {
+      "file": "02_Images/Transparent_Overlays/check_mark.svg",
+      "type": "image",
+      "format": "svg",
+      "description": "check mark"
+    },
+    {
+      "file": "02_Images/Transparent_Overlays/x_mark.svg",
+      "type": "image",
+      "format": "svg",
+      "description": "x mark"
+    },
+    {
+      "file": "02_Images/Thumbnail_Elements/subscribe_button.svg",
+      "type": "image",
+      "format": "svg",
+      "description": "subscribe button"
+    },
+    {
+      "file": "02_Images/Thumbnail_Elements/new_badge.svg",
+      "type": "image",
+      "format": "svg",
+      "description": "new badge"
+    },
+    {
+      "file": "02_Images/Transparent_Overlays/film_frame.svg",
+      "type": "image",
+      "format": "svg",
+      "description": "film frame"
+    },
+    {
+      "file": "02_Images/Transparent_Overlays/number_01.svg",
+      "type": "image",
+      "format": "svg",
+      "description": "number 01"
+    },
+    {
+      "file": "05_Prompt_Templates/01_cinematic_video.txt",
+      "type": "prompt_template",
+      "format": "txt",
+      "description": "01_cinematic_video.txt"
+    },
+    {
+      "file": "05_Prompt_Templates/02_image_to_video.txt",
+      "type": "prompt_template",
+      "format": "txt",
+      "description": "02_image_to_video.txt"
+    },
+    {
+      "file": "05_Prompt_Templates/03_voiceover.txt",
+      "type": "prompt_template",
+      "format": "txt",
+      "description": "03_voiceover.txt"
+    },
+    {
+      "file": "05_Prompt_Templates/04_music.txt",
+      "type": "prompt_template",
+      "format": "txt",
+      "description": "04_music.txt"
+    },
+    {
+      "file": "05_Prompt_Templates/05_sound_design.txt",
+      "type": "prompt_template",
+      "format": "txt",
+      "description": "05_sound_design.txt"
+    }
+  ],
+  "empty_asset_folders": [
+    "01_Audio",
+    "03_Video",
+    "04_Fonts"
+  ],
+  "usage_note": "Upload individual supported media files to Instinct; ZIP upload as a media reference is not guaranteed."
+}

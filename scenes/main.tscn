@@ -1,6 +1,55 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://cow7lve7t8x5p"]
 
-[ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
+[ext_resource type="Script" uid="uid://dq45d25q45dp2" path="res://scripts/main.gd" id="1_main"]
+[ext_resource type="PackedScene" uid="uid://d0x3cmvkinki" path="res://Exports/glTF (Godot)/Decal_Bikelane.gltf" id="2_tefeu"]
+[ext_resource type="PackedScene" uid="uid://cqj51edl1ghce" path="res://Exports/glTF (Godot)/Decal_ArrowTurnRight.gltf" id="3_o6xl0"]
+[ext_resource type="PackedScene" uid="uid://wv1wtja8x4ge" path="res://Exports/glTF (Godot)/Decal_DoubleYellow_Straight.gltf" id="4_tipki"]
+[ext_resource type="PackedScene" uid="uid://bxsw7eh4llee3" path="res://Exports/glTF (Godot)/Decal_Curve_4LaneShort_DoubleYellow.gltf" id="5_85g3d"]
+[ext_resource type="PackedScene" uid="uid://chss3q8t4kjrj" path="res://Exports/glTF (Godot)/Building_Large_2.gltf" id="6_choun"]
 
-[node name="Main" type="Node3D"]
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_o5qli"]
+sky_horizon_color = Color(0.66224277, 0.6717428, 0.6867428, 1)
+ground_horizon_color = Color(0.66224277, 0.6717428, 0.6867428, 1)
+
+[sub_resource type="Sky" id="Sky_0wfyh"]
+sky_material = SubResource("ProceduralSkyMaterial_o5qli")
+
+[sub_resource type="Environment" id="Environment_sugp2"]
+background_mode = 2
+sky = SubResource("Sky_0wfyh")
+
+[node name="Main" type="Node3D" unique_id=1912243354]
 script = ExtResource("1_main")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=2011865676]
+environment = SubResource("Environment_sugp2")
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="." unique_id=966254921]
+transform = Transform3D(-0.8660254, -0.43301278, 0.25, 0, 0.49999997, 0.86602545, -0.50000006, 0.75, -0.43301266, 0, 0, 0)
+shadow_enabled = true
+
+[node name="Decal_Bikelane2" parent="." unique_id=918889941 instance=ExtResource("2_tefeu")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.4476175, 0, -0.4704206)
+
+[node name="Decal_ArrowTurnRight2" parent="." unique_id=1398544636 instance=ExtResource("3_o6xl0")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.38212967, 0, 0.8721551)
+
+[node name="Decal_DoubleYellow_Straight2" parent="." unique_id=1180940356 instance=ExtResource("4_tipki")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.90492, 0, 3.6614537)
+
+[node name="Decal_Curve_4LaneShort_DoubleYellow2" parent="." unique_id=898614473 instance=ExtResource("5_85g3d")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.5837336, 1.1920929e-07, 0.31272316)
+
+[node name="Building_Large_22" parent="." unique_id=2140896925 instance=ExtResource("6_choun")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -11.299929, 0, 10.967474)
+
+[node name="VirtualJoystick" type="VirtualJoystick" parent="." unique_id=1689842686]
+offset_left = 140.0
+offset_top = 454.0
+offset_right = 180.0
+offset_bottom = 494.0
+rotation = -0.040697236
+action_left = &"move_left"
+action_right = &"move_right"
+action_up = &"move_forward"
+action_down = &"move_back"

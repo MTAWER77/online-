@@ -1,0 +1,1 @@
+Use the uploaded image as the exact visual reference. Preserve the main subject, face, clothing, colors and scene layout. Animate only: [MOTION]. Camera movement: [CAMERA]. Keep motion smooth and physically believable. Do not redesign the subject or add extra objects.
